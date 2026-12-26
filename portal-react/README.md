@@ -1,6 +1,6 @@
-# Marquee portal, React version
+# Marquee portal
 
-The same portal and chatbot as the parent folder, built with React and Vite.
+The website and chat bot, built with React and Vite.
 
 ## Run it
 
@@ -12,8 +12,8 @@ npm run dev
 Open http://localhost:5173. The movie server starts with it. Movies are read from
 `../movie-server`, so keep this folder inside `portal-chatbot`.
 
-`npm run build` then `npm run preview` runs the finished version. To host it online you also need
-to run the movie API; see `vite.config.js` for how it is connected.
+`npm run build` then `npm run preview` runs the finished version. To host it
+online, see the README in the parent folder.
 
 ## Where things are
 
