@@ -29,4 +29,7 @@ src/chatbot/useChatbot.js     connects the engine to React; sessionMinutes is se
 src/chatbot/Chatbot.jsx       chat window
 src/chatbot/MessageList.jsx   the messages
 src/chatbot/characters/       Reel and Encore: questions, options, result cards
+src/chatbot/characters/*.text.js   what Reel and Encore say, in English and Bangla
+src/chatbot/characters/options.js  option buttons and the English, Bangla and Banglish words they match
+src/chatbot/i18n.js           text of the chat window, in English and Bangla
 ```

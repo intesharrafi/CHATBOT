@@ -93,8 +93,8 @@ export const portalApi = {
   /** Where to download a movie's file. Returns { ok, title, url, filename } or { ok: false, message }. */
   async getMovieDownload(id) {
     const m = (await loadMovies()).find((x) => x.id === id);
-    if (!m) return { ok: false, message: 'That movie is no longer on the server.' };
-    if (!m.downloadUrl) return { ok: false, message: 'Downloads need the movie server, which isn’t running right now.' };
+    if (!m) return { ok: false, code: 'gone', message: 'That movie is no longer on the server.' };
+    if (!m.downloadUrl) return { ok: false, code: 'offline', message: 'Downloads need the movie server, which isn’t running right now.' };
     return { ok: true, title: m.title, url: m.downloadUrl, filename: m.filename };
   },
 
@@ -142,7 +142,7 @@ export const portalApi = {
     const c = db.concerts.find((x) => x.id === concertId);
     const t = c && c.tiers[tier];
     if (!t) return { ok: false, message: 'That ticket type no longer exists.' };
-    if (t.left < qty) return { ok: false, message: t.left ? `Only ${t.left} left in that ticket type.` : 'That ticket type has just sold out.' };
+    if (t.left < qty) return { ok: false, left: t.left, message: t.left ? `Only ${t.left} left in that ticket type.` : 'That ticket type has just sold out.' };
     t.left -= qty;
     const def = db.ticketTiers.find((d) => d.id === tier);
     return {

@@ -47,7 +47,8 @@ To add a movie:
 
 1. Copy the video into `movie-server/files/`. MP4 (H.264) plays in every browser.
 2. Add an entry to `movies.json` with a new `id` and the file's name in `file`.
-3. Refresh the page. No restart is needed.
+3. Optional: add `synopsisBn` with a Bangla description. Without it, the Bangla chat shows the English one.
+4. Refresh the page. No restart is needed.
 
 The server accepts connections from this computer only. To allow others on your network, start it
 with the environment variable `HOST=0.0.0.0`. There is no sign-in, so anyone who can reach it can

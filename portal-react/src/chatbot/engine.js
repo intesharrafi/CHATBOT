@@ -1,6 +1,9 @@
-import { listJoin, matchOptions, reducedMotion, wait } from './text.js';
+import { enDigits, isBangla, isOnly, listJoin, matchOptions, num, reducedMotion, wait } from './text.js';
+import { labelOf } from './characters/options.js';
+import { SAY, UI } from './i18n.js';
 
 const STORE_KEY = 'portal-react-chatbot:v1';
+const LANG_KEY = 'portal-react-chatbot:lang';
 
 // The brain of the chatbot. It knows nothing about React: it keeps the
 // conversation in `state` and calls emit() after every change, and the
@@ -9,7 +12,9 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
   /* ------------------------------------------------------------------ state */
 
   let state = { open: false, active: null, teaser: true, sessions: {}, lastActive: 0 };
-  let homeHint = '';
+  let lang = 'en';
+  try { if (localStorage.getItem(LANG_KEY) === 'bn') lang = 'bn'; } catch { /* storage unavailable */ }
+  let homeHint = ''; // the name of a text in UI
   let unread = false;
   let teaserReady = false;
   let fresh = new WeakSet(); // messages that just arrived, so only they are animated
@@ -18,6 +23,8 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
   const typingBy = {};
 
   const getChar = (id) => chars.find((c) => c.id === id);
+  const ui = () => UI[lang];
+  const textOf = (c) => c.text[lang];
   const sess = (id) => (state.sessions[id] ||= {
     messages: [], step: 0, answers: {}, phase: 'new', asked: -1, picks: [], offer: null, gen: 0,
   });
@@ -36,8 +43,8 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     emit();
   }
 
-  function setHint(text) {
-    homeHint = text;
+  function setHint(key) {
+    homeHint = key;
     emit();
   }
 
@@ -46,7 +53,9 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     emit();
   }
 
+  // Every message remembers its language, so earlier ones stay as they were after a switch.
   function push(id, m) {
+    m.lang = lang;
     sess(id).messages.push(m);
     fresh.add(m);
     if (!state.open && m.from === 'bot') unread = true;
@@ -71,8 +80,8 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
   }
 
   function announceNewSession() {
-    if (state.active) push(state.active, { from: 'sys', kind: 'divider', text: 'Session timed out. New chat started' });
-    else setHint('Your last session timed out. Pick an assistant to start a new chat.');
+    if (state.active) push(state.active, { from: 'sys', kind: 'divider', text: ui().timedOut });
+    else setHint('hintTimedOut');
   }
 
   // Called whenever the user does something in the chat: restarts the countdown.
@@ -82,6 +91,25 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     const saveNow = now - state.lastActive > 1000;
     state.lastActive = now;
     if (saveNow) save();
+  }
+
+  /* -------------------------------------------------------------- language */
+
+  function changeLang(next) {
+    lang = next;
+    try { localStorage.setItem(LANG_KEY, next); } catch { /* storage unavailable */ }
+    emit();
+  }
+
+  // The language button. In an open chat, the current question is asked again in the new language.
+  function setLang(next) {
+    const id = state.active;
+    if (next === lang || !UI[next] || (id && busy[id])) return;
+    changeLang(next);
+    if (!id) return;
+    push(id, { from: 'sys', kind: 'divider', text: ui().languageChanged });
+    const s = sess(id);
+    if (s.phase === 'asking' && s.asked === s.step) say(id, textOf(getChar(id)).steps[getChar(id).steps[s.step].key].ask);
   }
 
   /* ----------------------------------------------------- conversation flow */
@@ -121,7 +149,7 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     const c = getChar(id);
     const s = sess(id);
     s.phase = 'intro';
-    say(id, c.intro);
+    say(id, textOf(c).intro);
     ask(id);
   }
 
@@ -146,12 +174,11 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     if (step.before) {
       await enqueue(id, async () => {
         typing(id, true);
-        pre = await step.before(s.answers, api);
+        pre = await step.before(api, lang);
         typing(id, false);
       });
     }
-    const q = typeof step.ask === 'function' ? step.ask(s.answers) : step.ask;
-    await say(id, [...toMessages(pre), q]);
+    await say(id, [...toMessages(pre), textOf(c).steps[step.key].ask]);
     if (s.gen !== gen || s.step !== i || s.phase !== 'asking') return;
     s.asked = i; 
     save();
@@ -164,7 +191,8 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     if (state.active === id) emit();
   }
 
-  function parseStep(step, text) {
+  function parseStep(step, typed) {
+    const text = enDigits(typed);
     const custom = step.parse?.(text);
     if (custom) return custom;
     const hits = matchOptions(text, step.options || []);
@@ -176,7 +204,7 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
   // Stricter than parseStep: only clear option matches, never "any" or free text.
   function carryParse(step, text) {
     if (step.autofill === false) return null;
-    if (step.carryTest && !step.carryTest.test(text)) return null;
+    if (step.carryTest && !step.carryTest(text)) return null;
     const v = parseStep(step, text);
     if (!v || v.loose) return null;
     const anyOpt = (step.options || []).find((o) => o.any);
@@ -207,7 +235,7 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     s.offer = null;
     s.step++;
     emit();
-    say(id, step.ack?.(value, s.answers));
+    say(id, step.ack?.(value, lang));
     if (s.step < c.steps.length) ask(id);
     else runSearch(id);
   }
@@ -218,18 +246,18 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     const gen = s.gen;
     s.phase = 'searching';
     save();
-    await say(id, c.searching?.(s.answers));
+    await say(id, c.searching(s.answers, lang));
     let res = null;
     let failed = false;
     await enqueue(id, async () => {
-      typing(id, true, 'Searching the portal');
+      typing(id, true, ui().searching);
       try { res = await c.search(s.answers, api); } catch (e) { console.error(e); failed = true; }
       typing(id, false);
     });
     if (gen !== s.gen) return;
     s.phase = 'done';
     save();
-    await say(id, failed ? 'I couldn’t reach the portal just now. Tap **New search** to try again.' : c.present(res, s.answers));
+    await say(id, failed ? ui().failed : c.present(res, s.answers, lang));
     emit();
   }
 
@@ -237,9 +265,9 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     const c = getChar(id);
     const s = sess(id);
     s.gen++;
-    if (s.messages.length) push(id, { from: 'sys', kind: 'divider', text: 'New search' });
+    if (s.messages.length) push(id, { from: 'sys', kind: 'divider', text: ui().newSearch });
     Object.assign(s, { answers: {}, step: 0, asked: -1, picks: [], offer: null, prefilled: {} });
-    say(id, c.restartLine || 'Let’s start fresh.');
+    say(id, textOf(c).restartLine);
     ask(id);
   }
 
@@ -257,13 +285,13 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     if (!fn || busy[id]) return;
     const s = sess(id);
     const ctx = {
-      api, session: s, answers: s.answers,
+      api, lang, session: s, answers: s.answers,
       user: (t) => { if (!fromText) userSays(id, t); },
     };
     let out;
     await enqueue(id, async () => {
       typing(id, true);
-      try { out = await fn(arg, ctx); } catch (e) { console.error(e); out = 'Sorry, something went wrong there.'; }
+      try { out = await fn(arg, ctx); } catch (e) { console.error(e); out = ui().error; }
       typing(id, false);
     });
     await say(id, out);
@@ -272,12 +300,13 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
   function handleText(raw) {
     const text = raw.trim();
     if (!text) return;
+    if (isBangla(text) && lang !== 'bn' && !(state.active && busy[state.active])) changeLang('bn');
 
     // On the home screen: route to whichever character the text is about.
     if (!state.active) {
-      const c = chars.find((x) => x.keywords?.test(text)) || null;
+      const c = chars.find((x) => x.isAbout(text)) || null;
       if (!c) {
-        setHint('Pick an assistant above, or mention what you need, such as “movies” or “concert tickets”.');
+        setHint('hintPick');
         return;
       }
       const s = sess(c.id);
@@ -295,43 +324,41 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     const s = sess(id);
     userSays(id, text);
 
-    if (/^(restart|start over|reset|new search|again|start again)$/i.test(text)) return restart(id);
-    if (/^(help|\?|what can you do)\??$/i.test(text)) return say(id, c.help);
-    if (/^(thanks?|thank you|thx|ok(ay)?|cool|great|nice|perfect|bye|goodbye)\b[\s!.]*$/i.test(text)) {
-      return say(id, /^(bye|goodbye)/i.test(text) ? 'Bye for now! I’ll be here whenever you need me.' : 'Happy to help! Anything else? Tap **New search** or just tell me.');
-    }
-    if (/^(hi|hello|hey|salam|assalamu ?alaikum)\b[\s!.]*$/i.test(text)) {
-      return say(id, `Hello! ${c.help || ''}`);
-    }
+    if (isOnly(text, SAY.restart)) return restart(id);
+    if (text === '?' || isOnly(text, SAY.help)) return say(id, textOf(c).help);
+    if (isOnly(text, SAY.bye)) return say(id, ui().bye);
+    if (isOnly(text, SAY.thanks)) return say(id, ui().thanks);
+    if (isOnly(text, SAY.hello)) return say(id, ui().hello(textOf(c).help));
 
     const asking = s.phase === 'asking' && s.asked === s.step;
     const step = asking ? c.steps[s.step] : c.steps[0];
     const v = parseStep(step, text);
     if (asking && v && !v.loose) { prefillFrom(id, text, s.step + 1); return accept(id, v.value, null); }
 
-    const cmd = (c.commands || []).find((x) => x.test.test(text));
+    const cmd = (c.commands || []).find((x) => x.test(text));
     if (cmd) return runAction(id, cmd.action, null, true);
 
-    const other = chars.find((o) => o.id !== id && o.keywords?.test(text) && !c.keywords?.test(text));
+    const other = chars.find((o) => o.id !== id && o.isAbout(text) && !c.isAbout(text));
     if (other) {
       s.offer = other.id;
-      return say(id, `That sounds like one for **${other.name}**, our ${other.role.toLowerCase()}. Tap below to switch; I’ll keep our chat here.`)
+      return say(id, ui().offer(other.name, textOf(other).role))
         .then(emit);
     }
 
     if (asking && v) { prefillFrom(id, text, s.step + 1); return accept(id, v.value, null); }
     if (asking) {
-      return say(id, step.retry || `Sorry, I didn’t catch that. Tap an option below${step.example ? ` or type something like “${step.example}”` : ''}.`);
+      const t = textOf(c).steps[step.key];
+      return say(id, t.retry || ui().retry(t.example));
     }
     if (s.phase === 'done' && v) {
       // A new criterion after results: start a fresh search with it.
       s.gen++;
-      push(id, { from: 'sys', kind: 'divider', text: 'New search' });
+      push(id, { from: 'sys', kind: 'divider', text: ui().newSearch });
       Object.assign(s, { answers: {}, step: 0, asked: 0, picks: [], offer: null, phase: 'asking', prefilled: {} });
       prefillFrom(id, text, 1);
       return accept(id, v.value, null);
     }
-    return say(id, c.fallback || 'Tap **New search** to look for something else.');
+    return say(id, textOf(c).fallback);
   }
 
   function onChip(action) {
@@ -340,7 +367,7 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     const c = getChar(id);
     const s = sess(id);
     if (action.startsWith('switch:')) return openChar(action.slice(7));
-    if (action === 'restart') { userSays(id, 'New search'); return restart(id); }
+    if (action === 'restart') { userSays(id, ui().newSearch); return restart(id); }
     if (action.startsWith('act:')) return runAction(id, action.slice(4));
     const step = c.steps[s.step];
     if (action.startsWith('opt:')) {
@@ -351,11 +378,11 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
         save();
         return emit();
       }
-      return accept(id, step.multi ? [] : o.value, o.label);
+      return accept(id, step.multi ? [] : o.value, labelOf(o, lang));
     }
     if (action === 'multi-done') {
       const picked = s.picks.map((i) => step.options[i]);
-      return accept(id, picked.map((o) => o.value), listJoin(picked.map((o) => o.label)));
+      return accept(id, picked.map((o) => o.value), listJoin(picked.map((o) => labelOf(o, lang)), lang));
     }
   }
 
@@ -393,13 +420,13 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     const c = getChar(id);
     const s = sess(id);
     let list = [];
-    if (s.offer) list.push({ label: `Talk to ${getChar(s.offer).name}`, action: 'switch:' + s.offer, kind: 'alt' });
+    if (s.offer) list.push({ label: ui().talkTo(getChar(s.offer).name), action: 'switch:' + s.offer, kind: 'alt' });
     if (s.phase === 'asking' && s.asked === s.step) {
       const step = c.steps[s.step];
-      step.options.forEach((o, i) => list.push({ label: o.label, action: 'opt:' + i, on: !!step.multi && s.picks.includes(i), multi: !!step.multi && !o.any }));
-      if (step.multi && s.picks.length) list.push({ label: `Continue with ${s.picks.length}`, action: 'multi-done', kind: 'go' });
+      step.options.forEach((o, i) => list.push({ label: labelOf(o, lang), action: 'opt:' + i, on: !!step.multi && s.picks.includes(i), multi: !!step.multi && !o.any }));
+      if (step.multi && s.picks.length) list.push({ label: ui().continueWith(num(s.picks.length, lang)), action: 'multi-done', kind: 'go' });
     } else if (s.phase === 'done') {
-      list = list.concat(c.doneChips(s));
+      list.push({ label: ui().newSearch, action: 'restart' }, ...c.doneChips(lang));
     }
     return list;
   }
@@ -427,7 +454,10 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
     // What the components read
     get open() { return state.open; },
     get active() { return getChar(state.active) || null; },
-    get homeHint() { return homeHint; },
+    get lang() { return lang; },
+    get ui() { return ui(); },
+    textOf,
+    get homeHint() { return ui()[homeHint] || ''; },
     get unread() { return unread; },
     get showTeaser() { return teaserReady && state.teaser && !state.open; },
     messages: (id) => sess(id).messages,
@@ -438,6 +468,7 @@ export function createEngine({ characters: chars, api, sessionMinutes = 3, tease
 
     // What the components call
     touch,
+    setLang,
     send: handleText,
     onChip,
     runAction: (name, arg) => { if (state.active) runAction(state.active, name, arg); },

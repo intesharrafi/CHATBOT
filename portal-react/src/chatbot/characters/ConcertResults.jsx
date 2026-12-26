@@ -1,31 +1,37 @@
 import Icon from '../Icon.jsx';
 import { fmtDate, fmtTaka, fmtTime } from '../text.js';
 import ActionButton from './ActionButton.jsx';
+import { ENCORE_TEXT, cityName, tierText } from './encore.text.js';
+import { nameOf } from './options.js';
 
-const Status = ({ status }) => <span className={`pcb-pill s-${status.key}`}>{status.label}</span>;
+// Cards use the language their message was sent in.
+const textFor = (lang) => ENCORE_TEXT[lang] || ENCORE_TEXT.en;
 
-function TierRow({ concert, tier: t, picked, qty }) {
+const Status = ({ status, names }) => <span className={`pcb-pill s-${status.key}`}>{names[status.key] || status.label}</span>;
+
+function TierRow({ concert, tier: t, picked, qty, lang }) {
+  const x = textFor(lang);
   const short = t.left < qty;
   const soldPct = t.total ? Math.round(((t.total - t.left) / t.total) * 100) : 100;
   return (
     <li className={`pcb-tier${picked ? ' is-pick' : ''}${t.left === 0 ? ' is-out' : ''}`}>
       <div className="pcb-tier-n">
-        <strong>{t.name}{picked && <> <em>your pick</em></>}</strong>
-        <span>{fmtTaka(t.price)}{qty > 1 && <> · <b>{fmtTaka(t.price * qty)}</b> for {qty}</>}</span>
+        <strong>{tierText(t, lang).name}{picked && <> <em>{x.yourPick}</em></>}</strong>
+        <span>{fmtTaka(t.price, lang)}{qty > 1 && <> · <b>{fmtTaka(t.price * qty, lang)}</b> {x.forQty(qty)}</>}</span>
       </div>
       <div className="pcb-tier-s">
-        <Status status={t.status} />
-        <span className="pcb-bar" title={`${soldPct}% sold`}><i style={{ width: `${soldPct}%` }} /></span>
-        <small>{t.left} of {t.total} left</small>
+        <Status status={t.status} names={x.tierStatus} />
+        <span className="pcb-bar" title={x.sold(soldPct)}><i style={{ width: `${soldPct}%` }} /></span>
+        <small>{x.left(t.left, t.total)}</small>
       </div>
       <ActionButton action="reserve" arg={`${concert.id}|${t.id}|${qty}`} solid={picked} disabled={short}>
-        {t.left === 0 ? 'Sold out' : short ? `Only ${t.left}` : 'Reserve'}
+        {t.left === 0 ? x.soldOut : short ? x.only(t.left) : x.reserve}
       </ActionButton>
     </li>
   );
 }
 
-export function ConcertList({ message: { items, tier, qty } }) {
+export function ConcertList({ message: { items, tier, qty, lang = 'en' } }) {
   return (
     <div className="pcb-list">
       {items.map((c) => {
@@ -34,15 +40,15 @@ export function ConcertList({ message: { items, tier, qty } }) {
         return (
           <article key={c.id} className="pcb-cc">
             <header className="pcb-cc-ban" style={{ '--a': c.colors[0], '--b': c.colors[1] }}>
-              <Status status={c.status} />
+              <Status status={c.status} names={textFor(lang).status} />
               <h4>{c.artist}</h4>
-              <p>{c.tour} · {c.genres.join(', ')}</p>
+              <p>{c.tour} · {c.genres.map((g) => nameOf(g, lang)).join(', ')}</p>
             </header>
             <div className="pcb-cc-body">
-              <p className="pcb-line"><Icon name="calendar" />{fmtDate(c.date)}, {fmtTime(c.date)}</p>
-              <p className="pcb-line"><Icon name="pin" />{c.venue}, {c.city}</p>
+              <p className="pcb-line"><Icon name="calendar" />{fmtDate(c.date, lang)}, {fmtTime(c.date, lang)}</p>
+              <p className="pcb-line"><Icon name="pin" />{c.venue}, {cityName(c.city, lang)}</p>
               <ul className="pcb-tiers">
-                {tiers.map((t) => <TierRow key={t.id} concert={c} tier={t} picked={t.id === tier} qty={qty} />)}
+                {tiers.map((t) => <TierRow key={t.id} concert={c} tier={t} picked={t.id === tier} qty={qty} lang={lang} />)}
               </ul>
             </div>
           </article>
@@ -52,12 +58,12 @@ export function ConcertList({ message: { items, tier, qty } }) {
   );
 }
 
-export function TicketTiers({ message }) {
+export function TicketTiers({ message: { tiers, lang = 'en' } }) {
   return (
     <div className="pcb-tiercmp">
-      {message.tiers.map((t) => (
+      {tiers.map((tier) => tierText(tier, lang)).map((t) => (
         <section key={t.id} className={`pcb-tc t-${t.id}`}>
-          <header><strong>{t.name}</strong><span>{fmtTaka(t.priceFrom)}{t.priceTo !== t.priceFrom && ` – ${fmtTaka(t.priceTo)}`}</span></header>
+          <header><strong>{t.name}</strong><span>{fmtTaka(t.priceFrom, lang)}{t.priceTo !== t.priceFrom && ` – ${fmtTaka(t.priceTo, lang)}`}</span></header>
           <p className="pcb-tc-tag">{t.tagline}</p>
           <ul>{t.features.map((f) => <li key={f}><Icon name="check" /><span>{f}</span></li>)}</ul>
           <p className="pcb-tc-ref"><Icon name="info" /><span>{t.refund}</span></p>
@@ -67,19 +73,20 @@ export function TicketTiers({ message }) {
   );
 }
 
-export function TicketHold({ message: { hold: h } }) {
+export function TicketHold({ message: { hold: h, lang = 'en' } }) {
+  const x = textFor(lang);
   return (
     <div className="pcb-card-plain pcb-hold">
-      <div className="pcb-hold-top"><Icon name="check" /><div><h4>Tickets on hold</h4><p className="pcb-meta">Held for 10 minutes, until {fmtTime(h.expiresAt)}</p></div></div>
+      <div className="pcb-hold-top"><Icon name="check" /><div><h4>{x.onHold}</h4><p className="pcb-meta">{x.heldUntil(fmtTime(h.expiresAt, lang))}</p></div></div>
       <dl>
-        <dt>Booking ref</dt><dd>{h.ref}</dd>
-        <dt>Concert</dt><dd>{h.artist}</dd>
-        <dt>When</dt><dd>{fmtDate(h.date)}, {fmtTime(h.date)}</dd>
-        <dt>Where</dt><dd>{h.venue}, {h.city}</dd>
-        <dt>Tickets</dt><dd>{h.qty} × {h.tierName} at {fmtTaka(h.unit)}</dd>
-        <dt>Total</dt><dd className="pcb-total">{fmtTaka(h.total)}</dd>
+        <dt>{x.ref}</dt><dd>{h.ref}</dd>
+        <dt>{x.concert}</dt><dd>{h.artist}</dd>
+        <dt>{x.when}</dt><dd>{fmtDate(h.date, lang)}, {fmtTime(h.date, lang)}</dd>
+        <dt>{x.where}</dt><dd>{h.venue}, {cityName(h.city, lang)}</dd>
+        <dt>{x.ticketsRow}</dt><dd>{x.holdLine(h.qty, tierText({ id: h.tier, name: h.tierName }, lang).name, fmtTaka(h.unit, lang))}</dd>
+        <dt>{x.total}</dt><dd className="pcb-total">{fmtTaka(h.total, lang)}</dd>
       </dl>
-      <p className="pcb-note"><Icon name="info" /><span>Demo only: no payment is taken. The full portal continues to checkout from here.</span></p>
+      <p className="pcb-note"><Icon name="info" /><span>{x.demo}</span></p>
     </div>
   );
 }

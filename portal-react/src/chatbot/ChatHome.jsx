@@ -3,11 +3,12 @@ import Icon from './Icon.jsx';
 
 // The first screen of the chat, where the user picks an assistant.
 export default function ChatHome({ bot }) {
+  const t = bot.ui;
   return (
     <div className="pcb-home">
       <div className="pcb-hello">
-        <h3>Hi! Who can help you today?</h3>
-        <p>Tell an assistant what you like and it searches its section of the portal for you.</p>
+        <h3>{t.homeTitle}</h3>
+        <p>{t.homeText}</p>
       </div>
       <ul className="pcb-cards">
         {bot.characters.map((c) => (
@@ -15,9 +16,9 @@ export default function ChatHome({ bot }) {
             <button type="button" className="pcb-card" style={{ '--pcb-c': c.color }} onClick={() => bot.openChat(c.id)}>
               <Avatar character={c} size="xl" />
               <span className="pcb-card-t">
-                <span className="pcb-card-name"><strong>{c.name}</strong><em>{c.section}</em></span>
-                <span className="pcb-card-blurb">{c.blurb}</span>
-                <span className="pcb-card-cta">{bot.messages(c.id).length ? 'Continue chat' : 'Start chat'} <Icon name="arrow" /></span>
+                <span className="pcb-card-name"><strong>{c.name}</strong><em>{bot.textOf(c).section}</em></span>
+                <span className="pcb-card-blurb">{bot.textOf(c).blurb}</span>
+                <span className="pcb-card-cta">{bot.messages(c.id).length ? t.continueChat : t.startChat} <Icon name="arrow" /></span>
               </span>
             </button>
           </li>
