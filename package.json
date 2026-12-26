@@ -1,0 +1,12 @@
+{
+  "name": "portal-chatbot",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm ci --include=dev --prefix portal-react && npm run build --prefix portal-react",
+    "start": "node movie-server/server.js"
+  }
+}
